@@ -1,0 +1,20 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      # Local development credentials only. Replace them for any non-local environment.
+      POSTGRES_DB: uptime_up
+      POSTGRES_USER: uptime_up
+      POSTGRES_PASSWORD: uptime_up
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U uptime_up -d uptime_up"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  postgres_data:

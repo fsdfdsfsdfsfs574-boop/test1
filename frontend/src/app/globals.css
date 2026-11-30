@@ -1,0 +1,92 @@
+:root {
+  color-scheme: dark;
+  font-family: Arial, Helvetica, sans-serif;
+  background: #101827;
+  color: #edf2f7;
+}
+
+* { box-sizing: border-box; }
+
+body { margin: 0; min-height: 100vh; }
+
+main {
+  align-items: center;
+  background: radial-gradient(circle at top right, #234e70, transparent 42%), #101827;
+  display: flex;
+  justify-content: center;
+  min-height: 100vh;
+  padding: 2rem;
+}
+
+.auth-card {
+  background: #182235;
+  border: 1px solid #334155;
+  border-radius: 1rem;
+  box-shadow: 0 1.5rem 4rem rgb(0 0 0 / 25%);
+  max-width: 30rem;
+  padding: 2rem;
+  width: 100%;
+}
+
+.auth-card__intro p { color: #b6c3d5; line-height: 1.5; }
+.auth-card h1 { font-size: 2rem; margin: .25rem 0 .5rem; }
+.eyebrow { color: #60a5fa !important; font-weight: 700; letter-spacing: .08em; margin: 0; text-transform: uppercase; }
+
+.auth-tabs { display: grid; gap: .5rem; grid-template-columns: 1fr 1fr; margin: 1.75rem 0; }
+.auth-tabs button, .submit-button { border: 0; border-radius: .5rem; cursor: pointer; font: inherit; font-weight: 700; padding: .75rem 1rem; }
+.auth-tabs button { background: #263449; color: #cbd5e1; }
+.auth-tabs button.is-active { background: #60a5fa; color: #10203a; }
+
+.auth-form { display: grid; gap: 1rem; }
+.auth-form label { display: grid; font-weight: 700; gap: .45rem; }
+.auth-form input { background: #0f172a; border: 1px solid #475569; border-radius: .5rem; color: inherit; font: inherit; padding: .75rem; }
+.auth-form input:focus { border-color: #60a5fa; outline: 2px solid rgb(96 165 250 / 30%); }
+.auth-form small { color: #94a3b8; font-weight: 400; }
+.submit-button { background: #60a5fa; color: #10203a; margin-top: .5rem; }
+.submit-button:disabled { cursor: wait; opacity: .65; }
+.message { border-radius: .5rem; line-height: 1.4; margin: 1.25rem 0 0; padding: .8rem 1rem; }
+.message--success { background: #064e3b; color: #d1fae5; }
+.message--error { background: #7f1d1d; color: #fee2e2; }
+.security-note { color: #94a3b8; font-size: .875rem; line-height: 1.5; margin: 1.5rem 0 0; }
+.profile-card { background: #182235; border: 1px solid #334155; border-radius: 1rem; box-shadow: 0 1.5rem 4rem rgb(0 0 0 / 25%); max-width: 30rem; padding: 2rem; width: 100%; }
+.profile-card h1 { font-size: 2rem; margin: .25rem 0 .5rem; }
+.profile-card__intro { color: #b6c3d5; line-height: 1.5; }
+.profile-card__back { color: #93c5fd; display: inline-block; margin-bottom: 2rem; text-decoration: none; }
+.profile-card__back:hover { text-decoration: underline; }
+.avatar-editor { align-items: center; display: flex; gap: 1rem; margin: 1.5rem 0; }
+.avatar-editor__image, .avatar-editor__placeholder { align-items: center; background: #60a5fa; border-radius: 50%; color: #10203a; display: flex; flex: 0 0 5rem; font-size: 1.75rem; font-weight: 700; height: 5rem; justify-content: center; object-fit: cover; width: 5rem; }
+.avatar-editor__label { display: grid; gap: .45rem; }
+.avatar-editor__label input { font: inherit; max-width: 14rem; }
+.avatar-editor__label small { color: #94a3b8; font-weight: 400; }
+.profile-menu__edit { color: #93c5fd; display: block; margin-top: .75rem; text-decoration: none; }
+.profile-menu__edit:hover { text-decoration: underline; }
+
+.dashboard { align-items: stretch; background: radial-gradient(circle at top right, #234e70, transparent 42%), #101827; display: block; min-height: 100vh; padding: 0; width: 100%; }
+.dashboard__header { align-items: center; background: rgb(15 23 42 / 92%); border-bottom: 1px solid #334155; display: flex; justify-content: flex-end; padding: 1rem 2rem; width: 100%; }
+.dashboard__actions { align-items: center; display: flex; gap: .5rem; }
+.dashboard__brand { color: #f8fafc; font-size: 1.15rem; font-weight: 700; margin: 0; }
+.dashboard__content { margin: 0 auto; max-width: 72rem; padding: 5rem 2rem; }
+.dashboard__content h1 { font-size: clamp(2rem, 5vw, 3.5rem); margin: .25rem 0 .75rem; }
+.dashboard__content > p:last-child { color: #b6c3d5; font-size: 1.125rem; line-height: 1.6; }
+.profile-menu { position: relative; }
+.profile-menu__trigger, .profile-menu__panel button { align-items: center; background: #263449; border: 1px solid #475569; border-radius: .5rem; color: #edf2f7; cursor: pointer; display: flex; font: inherit; gap: .55rem; padding: .5rem .7rem; }
+.toolbar-logout { background: #263449; border: 1px solid #475569; border-radius: .5rem; color: #edf2f7; cursor: pointer; font: inherit; padding: .5rem .7rem; }
+.toolbar-logout:hover:not(:disabled), .toolbar-logout:focus-visible { border-color: #60a5fa; outline: none; }
+.toolbar-logout:disabled { cursor: wait; opacity: .65; }
+.profile-menu__trigger:hover, .profile-menu__trigger:focus-visible { border-color: #60a5fa; outline: none; }
+.profile-menu__avatar { align-items: center; background: #60a5fa; border-radius: 50%; color: #10203a; display: inline-flex; font-size: .8rem; font-weight: 700; height: 1.6rem; justify-content: center; width: 1.6rem; }
+.profile-menu__avatar-image { object-fit: cover; }
+.profile-menu__panel { background: #182235; border: 1px solid #475569; border-radius: .75rem; box-shadow: 0 .75rem 2rem rgb(0 0 0 / 25%); min-width: 13rem; padding: .75rem; position: absolute; right: 0; top: calc(100% + .5rem); z-index: 1; }
+.profile-menu__details { align-items: center; display: flex; gap: .75rem; justify-content: space-between; }
+.profile-menu__details > div { min-width: 0; }
+.profile-menu__panel .profile-menu__name { color: #edf2f7; font-weight: 700; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profile-menu__panel .profile-menu__email { color: #b6c3d5; font-size: .75rem; margin: .2rem 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profile-menu__panel .profile-menu__error { color: #fecaca; margin: .65rem 0 0; }
+.profile-menu__panel button { justify-content: center; }
+.profile-menu__panel button:hover:not(:disabled) { background: #334155; }
+.profile-menu__panel button:disabled { cursor: wait; opacity: .65; }
+
+@media (max-width: 40rem) {
+  .dashboard__header { padding: 1rem; }
+  .dashboard__content { padding: 3.5rem 1rem; }
+}

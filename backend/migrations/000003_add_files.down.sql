@@ -1,0 +1,2 @@
+ALTER TABLE users DROP COLUMN IF EXISTS avatar_file_id;
+DROP TABLE IF EXISTS files;

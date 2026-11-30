@@ -1,0 +1,33 @@
+# Environment files and secrets. Keep checked-in configuration templates.
+.env
+.env.*
+!.env.example
+
+# Backend build artifacts.
+/backend/server
+/backend/server.exe
+/backend/*.test
+
+# Frontend dependencies and build output.
+/frontend/node_modules/
+/frontend/.next/
+/frontend/out/
+
+# Logs, temporary files, and coverage output.
+*.log
+*.tmp
+*.temp
+*.pid
+*.db
+*.sqlite
+*.sqlite3
+coverage.out
+coverage/
+
+# IDE and operating-system files.
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+Desktop.ini
