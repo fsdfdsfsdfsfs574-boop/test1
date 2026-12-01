@@ -1,3 +1,5 @@
+import axios, { AxiosError, AxiosRequestConfig, AxiosResponse } from "axios";
+
 export type AuthMode = "login" | "register";
 
 type TokenResponse = {
@@ -23,6 +25,28 @@ const apiBaseURL = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:80
 const emailLikePattern = /@/;
 let accessToken: string | null = null;
 let refreshInFlight: Promise<AuthSession> | null = null;
+
+type RetriableRequestConfig = AxiosRequestConfig & { _retry?: boolean; _skipAuthRefresh?: boolean };
+
+const apiClient = axios.create({ baseURL: apiBaseURL, withCredentials: true });
+
+apiClient.interceptors.request.use((config) => {
+  if (accessToken) {
+    config.headers.set("Authorization", `Bearer ${accessToken}`);
+  }
+  return config;
+});
+
+apiClient.interceptors.response.use(undefined, async (error: AxiosError) => {
+  const config = error.config as RetriableRequestConfig | undefined;
+  if (error.response?.status === 401 && config && !config._retry && !config._skipAuthRefresh) {
+    config._retry = true;
+    const session = await refreshSession();
+    config.headers = { ...config.headers, Authorization: `Bearer ${session.accessToken}` };
+    return apiClient.request(config);
+  }
+  return Promise.reject(error);
+});
 
 export async function authenticate(
   mode: AuthMode,
@@ -56,15 +80,7 @@ export async function refreshSession(): Promise<AuthSession> {
 }
 
 export async function logout(): Promise<void> {
-  const response = await fetch(`${apiBaseURL}/api/v1/auth/logout`, {
-    method: "POST",
-    credentials: "include",
-  });
-
-  if (!response.ok) {
-    const responseBody = (await response.json().catch(() => ({}))) as ErrorResponse;
-    throw new Error(responseBody.error ?? "Не удалось завершить сессию. Повторите попытку.");
-  }
+  await sendRequest({ method: "POST", url: "/api/v1/auth/logout" }, "Не удалось завершить сессию. Повторите попытку.");
   accessToken = null;
 }
 
@@ -73,7 +89,7 @@ export async function getProfile(): Promise<Profile> {
 }
 
 export async function updateProfile(username: string): Promise<Profile> {
-  return sendProfileRequest("PATCH", undefined, { username });
+  return sendProfileRequest("PATCH", { username });
 }
 
 export async function uploadAvatar(file: File): Promise<Profile> {
@@ -88,62 +104,65 @@ export async function getAvatar(): Promise<Blob> {
 }
 
 export async function getMonitors(): Promise<Monitor[]> {
-  return (await sendMonitorRequest("GET")) as Monitor[];
+  const response = await sendMonitorRequest("GET");
+  if (!Array.isArray(response)) throw new Error("Некорректный ответ списка мониторинга.");
+  return response;
 }
 
 export async function createMonitor(url: string, intervalValue: number, intervalUnit: Monitor["interval_unit"]): Promise<Monitor> {
-  return (await sendMonitorRequest("POST", { url, interval_value: intervalValue, interval_unit: intervalUnit })) as Monitor;
+  const response = await sendMonitorRequest("POST", { url, interval_value: intervalValue, interval_unit: intervalUnit });
+  if (Array.isArray(response)) throw new Error("Некорректный ответ создания мониторинга.");
+  return response;
 }
 
-async function sendProfileRequest(method: "GET" | "PATCH" | "POST", tokenOverride?: string, payload?: object | FormData, hasRetried = false, endpoint = "/api/v1/profile"): Promise<Profile> {
-  const response = await sendAuthenticatedRequest(endpoint, {
+async function sendProfileRequest(method: "GET" | "PATCH" | "POST", payload?: object | FormData, endpoint = "/api/v1/profile"): Promise<Profile> {
+  const response = await sendAuthenticatedRequest<Profile>({
     method,
-    body: payload instanceof FormData ? payload : payload ? JSON.stringify(payload) : undefined,
+    url: endpoint,
+    data: payload instanceof FormData ? payload : payload,
     headers: payload instanceof FormData ? undefined : payload ? { "Content-Type": "application/json" } : undefined,
-  }, hasRetried, tokenOverride);
-  return (await response.json()) as Profile;
+  }, "Не удалось загрузить профиль. Повторите попытку.");
+  return response.data;
 }
 
-async function sendAvatarRequest(hasRetried = false): Promise<Blob> {
-  const response = await sendAuthenticatedRequest("/api/v1/profile/avatar", {}, hasRetried);
-  return response.blob();
+async function sendAvatarRequest(): Promise<Blob> {
+  const response = await sendAuthenticatedRequest<Blob>({ url: "/api/v1/profile/avatar", responseType: "blob" }, "Не удалось загрузить аватар.");
+  return response.data;
 }
 
-async function sendFileUpload(formData: FormData, hasRetried = false): Promise<UploadedFile> {
-  const response = await sendAuthenticatedRequest("/api/v1/files", {
+async function sendFileUpload(formData: FormData): Promise<UploadedFile> {
+  const response = await sendAuthenticatedRequest<UploadedFile>({
     method: "POST",
-    body: formData,
-  }, hasRetried);
-  return (await response.json()) as UploadedFile;
+    url: "/api/v1/files",
+    data: formData,
+  }, "Не удалось загрузить файл.");
+  return response.data;
 }
 
 async function setAvatar(fileID: string): Promise<Profile> {
-  return sendProfileRequest("PATCH", undefined, { file_id: fileID }, false, "/api/v1/profile/avatar");
+  return sendProfileRequest("PATCH", { file_id: fileID }, "/api/v1/profile/avatar");
 }
 
 async function sendTokenRequest(endpoint: string, payload?: object): Promise<AuthSession> {
-  const response = await fetch(`${apiBaseURL}${endpoint}`, {
+  const response = await sendRequest<TokenResponse>({
     method: "POST",
-    credentials: "include",
+    url: endpoint,
+    data: payload,
     headers: payload ? { "Content-Type": "application/json" } : undefined,
-    body: payload ? JSON.stringify(payload) : undefined,
-  });
+    _skipAuthRefresh: true,
+  } as RetriableRequestConfig, "Не удалось выполнить запрос. Повторите попытку.");
 
-  const responseBody = (await response.json().catch(() => ({}))) as TokenResponse & ErrorResponse;
-  if (!response.ok) {
-    throw new Error(responseBody.error ?? "Не удалось выполнить запрос. Повторите попытку.");
-  }
-
-  return { accessToken: responseBody.access_token, expiresIn: responseBody.expires_in };
+  return { accessToken: response.data.access_token, expiresIn: response.data.expires_in };
 }
 
-async function sendMonitorRequest(method: "GET" | "POST", payload?: object, hasRetried = false): Promise<Monitor[] | Monitor> {
-  const response = await sendAuthenticatedRequest("/api/v1/monitors", {
+async function sendMonitorRequest(method: "GET" | "POST", payload?: object): Promise<Monitor[] | Monitor> {
+  const response = await sendAuthenticatedRequest<unknown>({
     method,
+    url: "/api/v1/monitors",
+    data: payload,
     headers: payload ? { "Content-Type": "application/json" } : undefined,
-    body: payload ? JSON.stringify(payload) : undefined,
-  }, hasRetried);
-  const responseBody: unknown = await response.json();
+  }, "Не удалось загрузить точки мониторинга.");
+  const responseBody = response.data;
   if (method === "GET") {
     if (!Array.isArray(responseBody)) throw new Error("Некорректный ответ списка мониторинга.");
     return responseBody.map(parseMonitor);
@@ -176,20 +195,16 @@ function parseMonitor(value: unknown): Monitor {
   };
 }
 
-async function sendAuthenticatedRequest(endpoint: string, init: RequestInit = {}, hasRetried = false, tokenOverride?: string): Promise<Response> {
-  const token = tokenOverride ?? accessToken ?? (await refreshSession()).accessToken;
-  const response = await fetch(`${apiBaseURL}${endpoint}`, {
-    ...init,
-    credentials: "include",
-    headers: { ...init.headers, Authorization: `Bearer ${token}` },
-  });
-  if (response.status === 401 && !hasRetried) {
-    const session = await refreshSession();
-    return sendAuthenticatedRequest(endpoint, init, true, session.accessToken);
+async function sendAuthenticatedRequest<T>(config: AxiosRequestConfig, fallback: string): Promise<AxiosResponse<T>> {
+  if (!accessToken) await refreshSession();
+  return sendRequest<T>(config, fallback);
+}
+
+async function sendRequest<T = unknown>(config: RetriableRequestConfig, fallback: string): Promise<AxiosResponse<T>> {
+  try {
+    return await apiClient.request<T>(config);
+  } catch (error) {
+    const responseError = error as AxiosError<ErrorResponse>;
+    throw new Error(responseError.response?.data?.error ?? fallback);
   }
-  if (!response.ok) {
-    const responseBody = (await response.json().catch(() => ({}))) as ErrorResponse;
-    throw new Error(responseBody.error ?? "Не удалось выполнить запрос. Повторите попытку.");
-  }
-  return response;
 }
