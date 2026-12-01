@@ -13,6 +13,7 @@ import (
 
 	"uptime-up/backend/internal/auth"
 	"uptime-up/backend/internal/config"
+	"uptime-up/backend/internal/monitor"
 )
 
 type repositoryStub struct {
@@ -22,7 +23,7 @@ type repositoryStub struct {
 	avatar   []byte
 	mime     string
 	files    map[uuid.UUID]auth.File
-	monitors []auth.Monitor
+	monitors []monitor.Monitor
 }
 
 func (r *repositoryStub) CreateUserWithSession(_ context.Context, user auth.User, session auth.RefreshSession) error {
@@ -82,18 +83,43 @@ func (r *repositoryStub) SetAvatarFile(_ context.Context, userID, fileID uuid.UU
 	r.user.AvatarFileID = &fileID
 	return nil
 }
-func (r *repositoryStub) CreateMonitor(_ context.Context, monitor auth.Monitor) error {
-	r.monitors = append(r.monitors, monitor)
+func (r *repositoryStub) CreateMonitor(_ context.Context, value monitor.Monitor) error {
+	r.monitors = append(r.monitors, value)
 	return nil
 }
-func (r *repositoryStub) ListMonitors(_ context.Context, ownerID uuid.UUID) ([]auth.Monitor, error) {
-	monitors := make([]auth.Monitor, 0)
-	for _, monitor := range r.monitors {
-		if monitor.OwnerID == ownerID {
-			monitors = append(monitors, monitor)
+func (r *repositoryStub) CountMonitors(_ context.Context, ownerID uuid.UUID) (int64, error) {
+	var count int64
+	for _, value := range r.monitors {
+		if value.OwnerID == ownerID {
+			count++
 		}
 	}
-	return monitors, nil
+	return count, nil
+}
+func (r *repositoryStub) ListMonitors(_ context.Context, ownerID uuid.UUID, limit, offset int) ([]monitor.Monitor, error) {
+	monitors := make([]monitor.Monitor, 0)
+	for _, value := range r.monitors {
+		if value.OwnerID == ownerID {
+			monitors = append(monitors, value)
+		}
+	}
+	if offset >= len(monitors) {
+		return []monitor.Monitor{}, nil
+	}
+	end := offset + limit
+	if end > len(monitors) {
+		end = len(monitors)
+	}
+	return monitors[offset:end], nil
+}
+
+func newTestServer(t *testing.T, repository *repositoryStub, service *auth.Service, appConfig config.Config) *Server {
+	t.Helper()
+	monitorService, err := monitor.NewService(repository)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return New(service, monitorService, appConfig)
 }
 func (r *repositoryStub) FindActiveRefreshSessionByTokenHash(_ context.Context, _ string, _ time.Time) (auth.RefreshSession, error) {
 	if r.revoked {
@@ -117,7 +143,7 @@ func TestRegisterAndRefreshSetHttpOnlyCookie(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := New(service, config.Config{RefreshCookieSecure: true, CORSOrigins: []string{"https://app.example.com"}})
+	server := newTestServer(t, repository, service, config.Config{RefreshCookieSecure: true, CORSOrigins: []string{"https://app.example.com"}})
 
 	registration := httptest.NewRequest(http.MethodPost, "/api/v1/auth/register", strings.NewReader(`{"email":"ada@example.com","username":"ada","password":"password1"}`))
 	registration.Header.Set("Content-Type", "application/json")
@@ -145,7 +171,7 @@ func TestLoginRejectsAmbiguousIdentityAndErrorsAreJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := New(service, config.Config{CORSOrigins: []string{"https://app.example.com"}})
+	server := newTestServer(t, &repositoryStub{}, service, config.Config{CORSOrigins: []string{"https://app.example.com"}})
 	request := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(`{"email":"ada@example.com","username":"ada","password":"password1"}`))
 	response := httptest.NewRecorder()
 	server.Handler().ServeHTTP(response, request)
@@ -160,7 +186,7 @@ func TestLogoutClearsRefreshCookie(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := New(service, config.Config{CORSOrigins: []string{"https://app.example.com"}})
+	server := newTestServer(t, repository, service, config.Config{CORSOrigins: []string{"https://app.example.com"}})
 	registration := httptest.NewRequest(http.MethodPost, "/api/v1/auth/register", strings.NewReader(`{"email":"ada@example.com","username":"ada","password":"password1"}`))
 	registration.Header.Set("Content-Type", "application/json")
 	registered := httptest.NewRecorder()
@@ -196,7 +222,7 @@ func TestProfileRequiresAccessTokenAndCanBeUpdated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := New(service, config.Config{CORSOrigins: []string{"http://localhost:3000"}})
+	server := newTestServer(t, repository, service, config.Config{CORSOrigins: []string{"http://localhost:3000"}})
 	register := httptest.NewRequest(http.MethodPost, "/api/v1/auth/register", strings.NewReader(`{"email":"ada@example.com","username":"ada","password":"password1"}`))
 	register.Header.Set("Content-Type", "application/json")
 	registered := httptest.NewRecorder()
@@ -238,7 +264,7 @@ func TestProfileAvatarUploadRequiresImageAndReturnsIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := New(service, config.Config{CORSOrigins: []string{"http://localhost:3000"}})
+	server := newTestServer(t, repository, service, config.Config{CORSOrigins: []string{"http://localhost:3000"}})
 	register := httptest.NewRequest(http.MethodPost, "/api/v1/auth/register", strings.NewReader(`{"email":"ada@example.com","username":"ada","password":"password1"}`))
 	register.Header.Set("Content-Type", "application/json")
 	registered := httptest.NewRecorder()
@@ -289,7 +315,7 @@ func TestMonitorsCanBeCreatedAndListedForAuthenticatedUser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := New(service, config.Config{})
+	server := newTestServer(t, repository, service, config.Config{})
 	register := httptest.NewRequest(http.MethodPost, "/api/v1/auth/register", strings.NewReader(`{"email":"ada@example.com","username":"ada","password":"password1"}`))
 	register.Header.Set("Content-Type", "application/json")
 	registered := httptest.NewRecorder()

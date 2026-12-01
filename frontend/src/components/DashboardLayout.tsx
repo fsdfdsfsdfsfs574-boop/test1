@@ -111,7 +111,7 @@ export function DashboardLayout({ onLogout, user }: DashboardLayoutProps) {
         {isFormOpen && (
           <form className="monitor-form" onSubmit={handleCreateMonitor}>
             <label>URL сайта<input type="url" placeholder="https://example.com" value={url} onChange={(event) => setURL(event.target.value)} required /></label>
-            <label>Частота опроса<div className="monitor-form__interval"><input min={1} type="number" value={intervalValue} onChange={(event) => setIntervalValue(Number(event.target.value))} required /><select value={intervalUnit} onChange={(event) => setIntervalUnit(event.target.value as Monitor["interval_unit"])}><option value="seconds">секунд</option><option value="minutes">минут</option><option value="hours">часов</option></select></div></label>
+            <label>Частота опроса<div className="monitor-form__interval"><input max={intervalUnit === "seconds" ? 86400 : intervalUnit === "minutes" ? 1440 : 24} min={intervalUnit === "seconds" ? 5 : 1} type="number" value={intervalValue} onChange={(event) => setIntervalValue(Number(event.target.value))} required /><select value={intervalUnit} onChange={(event) => setIntervalUnit(event.target.value as Monitor["interval_unit"])}><option value="seconds">секунд</option><option value="minutes">минут</option><option value="hours">часов</option></select></div></label>
             <div className="monitor-form__actions"><button className="submit-button" disabled={isCreating} type="submit">{isCreating ? "Создаём…" : "Создать"}</button><button className="toolbar-logout" onClick={() => setIsFormOpen(false)} type="button">Отмена</button></div>
           </form>
         )}

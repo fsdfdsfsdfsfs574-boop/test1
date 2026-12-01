@@ -96,51 +96,25 @@ export async function createMonitor(url: string, intervalValue: number, interval
 }
 
 async function sendProfileRequest(method: "GET" | "PATCH" | "POST", tokenOverride?: string, payload?: object | FormData, hasRetried = false, endpoint = "/api/v1/profile"): Promise<Profile> {
-  const token = tokenOverride ?? accessToken ?? (await refreshSession()).accessToken;
-  const response = await fetch(`${apiBaseURL}${endpoint}`, {
+  const response = await sendAuthenticatedRequest(endpoint, {
     method,
-    credentials: "include",
-    headers: { Authorization: `Bearer ${token}`, ...(payload instanceof FormData ? {} : payload ? { "Content-Type": "application/json" } : {}) },
     body: payload instanceof FormData ? payload : payload ? JSON.stringify(payload) : undefined,
-  });
-  const responseBody = (await response.json().catch(() => ({}))) as Profile & ErrorResponse;
-  if (response.status === 401 && !hasRetried) {
-    const session = await refreshSession();
-    return sendProfileRequest(method, session.accessToken, payload, true, endpoint);
-  }
-  if (!response.ok) throw new Error(responseBody.error ?? "Не удалось загрузить профиль. Повторите попытку.");
-  return responseBody;
+    headers: payload instanceof FormData ? undefined : payload ? { "Content-Type": "application/json" } : undefined,
+  }, hasRetried, tokenOverride);
+  return (await response.json()) as Profile;
 }
 
 async function sendAvatarRequest(hasRetried = false): Promise<Blob> {
-  const token = (accessToken ?? (await refreshSession()).accessToken);
-  const response = await fetch(`${apiBaseURL}/api/v1/profile/avatar`, {
-    credentials: "include",
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  if (response.status === 401 && !hasRetried) {
-    await refreshSession();
-    return sendAvatarRequest(true);
-  }
-  if (!response.ok) throw new Error(response.status === 404 ? "У вас пока нет аватара." : "Не удалось загрузить аватар.");
+  const response = await sendAuthenticatedRequest("/api/v1/profile/avatar", {}, hasRetried);
   return response.blob();
 }
 
 async function sendFileUpload(formData: FormData, hasRetried = false): Promise<UploadedFile> {
-  const token = (accessToken ?? (await refreshSession()).accessToken);
-  const response = await fetch(`${apiBaseURL}/api/v1/files`, {
+  const response = await sendAuthenticatedRequest("/api/v1/files", {
     method: "POST",
-    credentials: "include",
-    headers: { Authorization: `Bearer ${token}` },
     body: formData,
-  });
-  const responseBody = (await response.json().catch(() => ({}))) as UploadedFile & ErrorResponse;
-  if (response.status === 401 && !hasRetried) {
-    await refreshSession();
-    return sendFileUpload(formData, true);
-  }
-  if (!response.ok) throw new Error(responseBody.error ?? "Не удалось загрузить файл.");
-  return responseBody;
+  }, hasRetried);
+  return (await response.json()) as UploadedFile;
 }
 
 async function setAvatar(fileID: string): Promise<Profile> {
@@ -164,20 +138,58 @@ async function sendTokenRequest(endpoint: string, payload?: object): Promise<Aut
 }
 
 async function sendMonitorRequest(method: "GET" | "POST", payload?: object, hasRetried = false): Promise<Monitor[] | Monitor> {
-  const token = (accessToken ?? (await refreshSession()).accessToken);
-  const response = await fetch(`${apiBaseURL}/api/v1/monitors`, {
+  const response = await sendAuthenticatedRequest("/api/v1/monitors", {
     method,
-    credentials: "include",
-    headers: { Authorization: `Bearer ${token}`, ...(payload ? { "Content-Type": "application/json" } : {}) },
+    headers: payload ? { "Content-Type": "application/json" } : undefined,
     body: payload ? JSON.stringify(payload) : undefined,
+  }, hasRetried);
+  const responseBody: unknown = await response.json();
+  if (method === "GET") {
+    if (!Array.isArray(responseBody)) throw new Error("Некорректный ответ списка мониторинга.");
+    return responseBody.map(parseMonitor);
+  }
+  return parseMonitor(responseBody);
+}
+
+function parseMonitor(value: unknown): Monitor {
+  if (typeof value !== "object" || value === null) throw new Error("Некорректный ответ мониторинга.");
+  const candidate = value as Record<string, unknown>;
+  if (
+    typeof candidate.id !== "string" ||
+    typeof candidate.url !== "string" ||
+    typeof candidate.interval_seconds !== "number" ||
+    !Number.isSafeInteger(candidate.interval_seconds) ||
+    typeof candidate.interval_value !== "number" ||
+    !Number.isSafeInteger(candidate.interval_value) ||
+    !["seconds", "minutes", "hours"].includes(candidate.interval_unit as string) ||
+    typeof candidate.created_at !== "string"
+  ) {
+    throw new Error("Некорректный ответ мониторинга.");
+  }
+  return {
+    id: candidate.id,
+    url: candidate.url,
+    interval_seconds: candidate.interval_seconds,
+    interval_value: candidate.interval_value,
+    interval_unit: candidate.interval_unit as Monitor["interval_unit"],
+    created_at: candidate.created_at,
+  };
+}
+
+async function sendAuthenticatedRequest(endpoint: string, init: RequestInit = {}, hasRetried = false, tokenOverride?: string): Promise<Response> {
+  const token = tokenOverride ?? accessToken ?? (await refreshSession()).accessToken;
+  const response = await fetch(`${apiBaseURL}${endpoint}`, {
+    ...init,
+    credentials: "include",
+    headers: { ...init.headers, Authorization: `Bearer ${token}` },
   });
-  const responseBody = (await response.json().catch(() => ({}))) as Monitor[] | Monitor & ErrorResponse;
   if (response.status === 401 && !hasRetried) {
-    await refreshSession();
-    return sendMonitorRequest(method, payload, true);
+    const session = await refreshSession();
+    return sendAuthenticatedRequest(endpoint, init, true, session.accessToken);
   }
   if (!response.ok) {
-    throw new Error((responseBody as ErrorResponse).error ?? "Не удалось загрузить точки мониторинга.");
+    const responseBody = (await response.json().catch(() => ({}))) as ErrorResponse;
+    throw new Error(responseBody.error ?? "Не удалось выполнить запрос. Повторите попытку.");
   }
-  return responseBody as Monitor[] | Monitor;
+  return response;
 }
