@@ -13,6 +13,7 @@ import (
 	"gorm.io/gorm"
 
 	"uptime-up/backend/internal/auth"
+	"uptime-up/backend/internal/monitor"
 )
 
 const (
@@ -46,6 +47,16 @@ type FileModel struct {
 	Data      []byte `gorm:"type:bytea"`
 	CreatedAt time.Time
 }
+
+type MonitorModel struct {
+	ID              uuid.UUID `gorm:"type:uuid;primaryKey"`
+	OwnerID         uuid.UUID `gorm:"type:uuid;index"`
+	URL             string
+	IntervalSeconds int
+	CreatedAt       time.Time
+}
+
+func (MonitorModel) TableName() string { return "monitors" }
 
 func (FileModel) TableName() string { return "files" }
 
@@ -185,6 +196,31 @@ func (r *Repository) SetAvatarFile(ctx context.Context, userID, fileID uuid.UUID
 		return auth.ErrNotFound
 	}
 	return nil
+}
+
+func (r *Repository) CreateMonitor(ctx context.Context, monitor monitor.Monitor) error {
+	model := MonitorModel{ID: monitor.ID, OwnerID: monitor.OwnerID, URL: monitor.URL, IntervalSeconds: monitor.IntervalSeconds, CreatedAt: monitor.CreatedAt}
+	return r.db.WithContext(ctx).Create(&model).Error
+}
+
+func (r *Repository) CountMonitors(ctx context.Context, ownerID uuid.UUID) (int64, error) {
+	var count int64
+	if err := r.db.WithContext(ctx).Model(&MonitorModel{}).Where("owner_id = ?", ownerID).Count(&count).Error; err != nil {
+		return 0, fmt.Errorf("count monitors: %w", err)
+	}
+	return count, nil
+}
+
+func (r *Repository) ListMonitors(ctx context.Context, ownerID uuid.UUID, limit, offset int) ([]monitor.Monitor, error) {
+	var models []MonitorModel
+	if err := r.db.WithContext(ctx).Where("owner_id = ?", ownerID).Order("created_at ASC, id ASC").Limit(limit).Offset(offset).Find(&models).Error; err != nil {
+		return nil, fmt.Errorf("list monitors: %w", err)
+	}
+	monitors := make([]monitor.Monitor, 0, len(models))
+	for _, model := range models {
+		monitors = append(monitors, monitor.Monitor{ID: model.ID, OwnerID: model.OwnerID, URL: model.URL, IntervalSeconds: model.IntervalSeconds, CreatedAt: model.CreatedAt})
+	}
+	return monitors, nil
 }
 
 func (r *Repository) FindActiveRefreshSessionByTokenHash(ctx context.Context, tokenHash string, now time.Time) (auth.RefreshSession, error) {

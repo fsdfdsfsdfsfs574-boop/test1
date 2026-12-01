@@ -13,6 +13,7 @@ import (
 	"uptime-up/backend/internal/auth"
 	"uptime-up/backend/internal/config"
 	"uptime-up/backend/internal/httpapi"
+	"uptime-up/backend/internal/monitor"
 	"uptime-up/backend/internal/persistence"
 )
 
@@ -35,7 +36,11 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	server := &http.Server{Addr: appConfig.HTTPAddress, Handler: httpapi.New(authService, appConfig).Handler(), ReadHeaderTimeout: 5 * time.Second}
+	monitorService, err := monitor.NewService(repository)
+	if err != nil {
+		log.Fatal(err)
+	}
+	server := &http.Server{Addr: appConfig.HTTPAddress, Handler: httpapi.New(authService, monitorService, appConfig).Handler(), ReadHeaderTimeout: 5 * time.Second}
 
 	go func() {
 		log.Printf("HTTP server listening on %s", appConfig.HTTPAddress)

@@ -3,15 +3,18 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"path"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"uptime-up/backend/internal/auth"
 	"uptime-up/backend/internal/config"
+	"uptime-up/backend/internal/monitor"
 )
 
 const refreshCookieName = "refresh_token"
@@ -20,12 +23,13 @@ const maxAvatarSize = 5 << 20
 const maxFileSize = 20 << 20
 
 type Server struct {
-	authService *auth.Service
-	config      config.Config
+	authService    *auth.Service
+	monitorService *monitor.Service
+	config         config.Config
 }
 
-func New(authService *auth.Service, appConfig config.Config) *Server {
-	return &Server{authService: authService, config: appConfig}
+func New(authService *auth.Service, monitorService *monitor.Service, appConfig config.Config) *Server {
+	return &Server{authService: authService, monitorService: monitorService, config: appConfig}
 }
 
 func (s *Server) Handler() http.Handler {
@@ -41,6 +45,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/files", s.uploadFile)
 	mux.HandleFunc("GET /api/v1/files/{id}", s.file)
 	mux.HandleFunc("PATCH /api/v1/profile/avatar", s.setAvatar)
+	mux.HandleFunc("GET /api/v1/monitors", s.listMonitors)
+	mux.HandleFunc("POST /api/v1/monitors", s.createMonitor)
 	return s.cors(mux)
 }
 
@@ -85,6 +91,21 @@ type fileResponse struct {
 
 type avatarUpdateRequest struct {
 	FileID string `json:"file_id"`
+}
+
+type createMonitorRequest struct {
+	URL           string `json:"url"`
+	IntervalValue int    `json:"interval_value"`
+	IntervalUnit  string `json:"interval_unit"`
+}
+
+type monitorResponse struct {
+	ID              string    `json:"id"`
+	URL             string    `json:"url"`
+	IntervalSeconds int       `json:"interval_seconds"`
+	IntervalValue   int       `json:"interval_value"`
+	IntervalUnit    string    `json:"interval_unit"`
+	CreatedAt       time.Time `json:"created_at"`
 }
 
 func (s *Server) register(w http.ResponseWriter, r *http.Request) {
@@ -254,6 +275,46 @@ func (s *Server) setAvatar(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, profileResponseFromUser(updated))
 }
 
+func (s *Server) createMonitor(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authenticatedUser(w, r)
+	if !ok {
+		return
+	}
+	var request createMonitorRequest
+	if err := decodeJSON(r, &request); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	created, err := s.monitorService.Create(r.Context(), user.ID, request.URL, request.IntervalValue, request.IntervalUnit)
+	if err != nil {
+		s.writeMonitorError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, monitorResponseFromMonitor(created))
+}
+
+func (s *Server) listMonitors(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authenticatedUser(w, r)
+	if !ok {
+		return
+	}
+	limit, offset, err := parseMonitorPagination(r)
+	if err != nil {
+		s.writeMonitorError(w, err)
+		return
+	}
+	monitors, err := s.monitorService.List(r.Context(), user.ID, limit, offset)
+	if err != nil {
+		s.writeMonitorError(w, err)
+		return
+	}
+	response := make([]monitorResponse, 0, len(monitors))
+	for _, monitor := range monitors {
+		response = append(response, monitorResponseFromMonitor(monitor))
+	}
+	writeJSON(w, http.StatusOK, response)
+}
+
 type multipartFile struct {
 	name, mimeType string
 	data           []byte
@@ -348,6 +409,45 @@ func fileResponseFromFile(file auth.File) fileResponse {
 	return fileResponse{ID: file.ID.String(), Name: file.Name, ContentType: file.MimeType, Size: file.Size, URL: "/api/v1/files/" + file.ID.String()}
 }
 
+func monitorResponseFromMonitor(monitor monitor.Monitor) monitorResponse {
+	value, unit := intervalDisplay(monitor.IntervalSeconds)
+	return monitorResponse{ID: monitor.ID.String(), URL: monitor.URL, IntervalSeconds: monitor.IntervalSeconds, IntervalValue: value, IntervalUnit: unit, CreatedAt: monitor.CreatedAt}
+}
+
+func parseMonitorPagination(r *http.Request) (int, int, error) {
+	query := r.URL.Query()
+	limit := monitor.DefaultListLimit
+	offset := 0
+	if raw := query.Get("limit"); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed <= 0 {
+			return 0, 0, fmt.Errorf("%w: limit must be a positive integer", monitor.ErrValidation)
+		}
+		if parsed > monitor.MaxListLimit {
+			return 0, 0, fmt.Errorf("%w: limit must be at most %d", monitor.ErrValidation, monitor.MaxListLimit)
+		}
+		limit = parsed
+	}
+	if raw := query.Get("offset"); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 0 {
+			return 0, 0, fmt.Errorf("%w: offset must be a non-negative integer", monitor.ErrValidation)
+		}
+		offset = parsed
+	}
+	return limit, offset, nil
+}
+
+func intervalDisplay(seconds int) (int, string) {
+	if seconds%(60*60) == 0 {
+		return seconds / (60 * 60), monitor.IntervalUnitHours
+	}
+	if seconds%60 == 0 {
+		return seconds / 60, monitor.IntervalUnitMinutes
+	}
+	return seconds, monitor.IntervalUnitSeconds
+}
+
 func (s *Server) authenticatedUser(w http.ResponseWriter, r *http.Request) (auth.User, bool) {
 	parts := strings.Fields(r.Header.Get("Authorization"))
 	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
@@ -384,6 +484,17 @@ func (s *Server) writeAuthError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "email or username is already in use")
 	case errors.Is(err, auth.ErrInvalidCredentials), errors.Is(err, auth.ErrInvalidRefreshToken):
 		writeError(w, http.StatusUnauthorized, "invalid credentials or token")
+	default:
+		writeError(w, http.StatusInternalServerError, "internal server error")
+	}
+}
+
+func (s *Server) writeMonitorError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, monitor.ErrValidation):
+		writeError(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, monitor.ErrLimitExceeded):
+		writeError(w, http.StatusTooManyRequests, "monitor limit exceeded")
 	default:
 		writeError(w, http.StatusInternalServerError, "internal server error")
 	}

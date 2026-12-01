@@ -53,6 +53,14 @@ cookie и действует 30 дней.
 | `GET /api/v1/files/{id}` | access JWT владельца | Содержимое загруженного файла. |
 | `PATCH /api/v1/profile/avatar` | access JWT, `file_id` | Выбирает принадлежащий пользователю файл как аватар. |
 | `GET /api/v1/profile/avatar` | access JWT | Совместимый shortcut для получения текущего аватара. |
+| `GET /api/v1/monitors` | access JWT | `200` + до 50 точек текущего пользователя; query-параметры `limit` (1–100) и `offset` (0+). |
+| `POST /api/v1/monitors` | access JWT, `url`, `interval_value` и `interval_unit` (`seconds`, `minutes` или `hours`) | `201` + созданная точка. URL должен быть HTTP или HTTPS. |
+
+Для одной учётной записи можно создать не более 1000 точек. Интервал должен
+быть от 5 секунд до 24 часов. URL не может содержать credentials и не может
+указывать на localhost или приватный IP-адрес. Проверяющий worker также должен
+повторно проверять DNS-результат непосредственно перед запросом и запрещать
+redirect на приватные или loopback-адреса.
 
 Успешный JSON-ответ всегда содержит `access_token`, `expires_in` и
 `token_type: "Bearer"`. Refresh-токен никогда не включается в JSON.
