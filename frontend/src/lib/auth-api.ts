@@ -16,6 +16,7 @@ export type AuthSession = {
 };
 
 export type Profile = { email: string; username: string; avatar_url?: string };
+export type Monitor = { id: string; url: string; interval_seconds: number; interval_value: number; interval_unit: "seconds" | "minutes" | "hours"; created_at: string };
 type UploadedFile = { id: string; name: string; content_type: string; size: number; url: string };
 
 const apiBaseURL = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080").replace(/\/$/, "");
@@ -86,6 +87,14 @@ export async function getAvatar(): Promise<Blob> {
   return sendAvatarRequest();
 }
 
+export async function getMonitors(): Promise<Monitor[]> {
+  return (await sendMonitorRequest("GET")) as Monitor[];
+}
+
+export async function createMonitor(url: string, intervalValue: number, intervalUnit: Monitor["interval_unit"]): Promise<Monitor> {
+  return (await sendMonitorRequest("POST", { url, interval_value: intervalValue, interval_unit: intervalUnit })) as Monitor;
+}
+
 async function sendProfileRequest(method: "GET" | "PATCH" | "POST", tokenOverride?: string, payload?: object | FormData, hasRetried = false, endpoint = "/api/v1/profile"): Promise<Profile> {
   const token = tokenOverride ?? accessToken ?? (await refreshSession()).accessToken;
   const response = await fetch(`${apiBaseURL}${endpoint}`, {
@@ -152,4 +161,23 @@ async function sendTokenRequest(endpoint: string, payload?: object): Promise<Aut
   }
 
   return { accessToken: responseBody.access_token, expiresIn: responseBody.expires_in };
+}
+
+async function sendMonitorRequest(method: "GET" | "POST", payload?: object, hasRetried = false): Promise<Monitor[] | Monitor> {
+  const token = (accessToken ?? (await refreshSession()).accessToken);
+  const response = await fetch(`${apiBaseURL}/api/v1/monitors`, {
+    method,
+    credentials: "include",
+    headers: { Authorization: `Bearer ${token}`, ...(payload ? { "Content-Type": "application/json" } : {}) },
+    body: payload ? JSON.stringify(payload) : undefined,
+  });
+  const responseBody = (await response.json().catch(() => ({}))) as Monitor[] | Monitor & ErrorResponse;
+  if (response.status === 401 && !hasRetried) {
+    await refreshSession();
+    return sendMonitorRequest(method, payload, true);
+  }
+  if (!response.ok) {
+    throw new Error((responseBody as ErrorResponse).error ?? "Не удалось загрузить точки мониторинга.");
+  }
+  return responseBody as Monitor[] | Monitor;
 }

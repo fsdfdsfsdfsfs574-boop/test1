@@ -16,12 +16,13 @@ import (
 )
 
 type repositoryStub struct {
-	created auth.RefreshSession
-	revoked bool
-	user    auth.User
-	avatar  []byte
-	mime    string
-	files   map[uuid.UUID]auth.File
+	created  auth.RefreshSession
+	revoked  bool
+	user     auth.User
+	avatar   []byte
+	mime     string
+	files    map[uuid.UUID]auth.File
+	monitors []auth.Monitor
 }
 
 func (r *repositoryStub) CreateUserWithSession(_ context.Context, user auth.User, session auth.RefreshSession) error {
@@ -80,6 +81,19 @@ func (r *repositoryStub) SetAvatarFile(_ context.Context, userID, fileID uuid.UU
 	}
 	r.user.AvatarFileID = &fileID
 	return nil
+}
+func (r *repositoryStub) CreateMonitor(_ context.Context, monitor auth.Monitor) error {
+	r.monitors = append(r.monitors, monitor)
+	return nil
+}
+func (r *repositoryStub) ListMonitors(_ context.Context, ownerID uuid.UUID) ([]auth.Monitor, error) {
+	monitors := make([]auth.Monitor, 0)
+	for _, monitor := range r.monitors {
+		if monitor.OwnerID == ownerID {
+			monitors = append(monitors, monitor)
+		}
+	}
+	return monitors, nil
 }
 func (r *repositoryStub) FindActiveRefreshSessionByTokenHash(_ context.Context, _ string, _ time.Time) (auth.RefreshSession, error) {
 	if r.revoked {
@@ -266,5 +280,48 @@ func TestProfileAvatarUploadRequiresImageAndReturnsIt(t *testing.T) {
 	server.Handler().ServeHTTP(avatarResponse, avatar)
 	if avatarResponse.Code != http.StatusOK || avatarResponse.Header().Get("Content-Type") != "image/png" || avatarResponse.Body.String() != body {
 		t.Fatalf("avatar retrieval failed: %d %s", avatarResponse.Code, avatarResponse.Body.String())
+	}
+}
+
+func TestMonitorsCanBeCreatedAndListedForAuthenticatedUser(t *testing.T) {
+	repository := &repositoryStub{}
+	service, err := auth.NewService(repository, []byte("12345678901234567890123456789012"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := New(service, config.Config{})
+	register := httptest.NewRequest(http.MethodPost, "/api/v1/auth/register", strings.NewReader(`{"email":"ada@example.com","username":"ada","password":"password1"}`))
+	register.Header.Set("Content-Type", "application/json")
+	registered := httptest.NewRecorder()
+	server.Handler().ServeHTTP(registered, register)
+	var token tokenResponse
+	if err := json.Unmarshal(registered.Body.Bytes(), &token); err != nil {
+		t.Fatal(err)
+	}
+
+	create := httptest.NewRequest(http.MethodPost, "/api/v1/monitors", strings.NewReader(`{"url":"https://example.com/health","interval_value":10,"interval_unit":"minutes"}`))
+	create.Header.Set("Authorization", "Bearer "+token.AccessToken)
+	create.Header.Set("Content-Type", "application/json")
+	created := httptest.NewRecorder()
+	server.Handler().ServeHTTP(created, create)
+	if created.Code != http.StatusCreated || !strings.Contains(created.Body.String(), `"interval_seconds":600`) || !strings.Contains(created.Body.String(), `"interval_value":10`) {
+		t.Fatalf("create failed: %d %s", created.Code, created.Body.String())
+	}
+
+	list := httptest.NewRequest(http.MethodGet, "/api/v1/monitors", nil)
+	list.Header.Set("Authorization", "Bearer "+token.AccessToken)
+	listed := httptest.NewRecorder()
+	server.Handler().ServeHTTP(listed, list)
+	if listed.Code != http.StatusOK || !strings.Contains(listed.Body.String(), `https://example.com/health`) {
+		t.Fatalf("list failed: %d %s", listed.Code, listed.Body.String())
+	}
+
+	invalid := httptest.NewRequest(http.MethodPost, "/api/v1/monitors", strings.NewReader(`{"url":"ftp://example.com","interval_value":7,"interval_unit":"seconds"}`))
+	invalid.Header.Set("Authorization", "Bearer "+token.AccessToken)
+	invalid.Header.Set("Content-Type", "application/json")
+	invalidResponse := httptest.NewRecorder()
+	server.Handler().ServeHTTP(invalidResponse, invalid)
+	if invalidResponse.Code != http.StatusBadRequest {
+		t.Fatalf("invalid monitor returned %d", invalidResponse.Code)
 	}
 }

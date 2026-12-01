@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/mail"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -56,6 +57,20 @@ type File struct {
 	CreatedAt time.Time
 }
 
+type Monitor struct {
+	ID              uuid.UUID
+	OwnerID         uuid.UUID
+	URL             string
+	IntervalSeconds int
+	CreatedAt       time.Time
+}
+
+const (
+	IntervalUnitSeconds = "seconds"
+	IntervalUnitMinutes = "minutes"
+	IntervalUnitHours   = "hours"
+)
+
 type RefreshSession struct {
 	ID        uuid.UUID
 	UserID    uuid.UUID
@@ -88,6 +103,11 @@ type FileRepository interface {
 	CreateFile(context.Context, File) error
 	FindFileByID(context.Context, uuid.UUID) (File, error)
 	SetAvatarFile(context.Context, uuid.UUID, uuid.UUID) error
+}
+
+type MonitorRepository interface {
+	CreateMonitor(context.Context, Monitor) error
+	ListMonitors(context.Context, uuid.UUID) ([]Monitor, error)
 }
 
 type Service struct {
@@ -266,6 +286,56 @@ func (s *Service) SetAvatarFile(ctx context.Context, userID, fileID uuid.UUID) (
 		return User{}, err
 	}
 	return s.User(ctx, userID)
+}
+
+func (s *Service) CreateMonitor(ctx context.Context, ownerID uuid.UUID, rawURL string, intervalValue int, intervalUnit string) (Monitor, error) {
+	rawURL = strings.TrimSpace(rawURL)
+	parsed, err := url.ParseRequestURI(rawURL)
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return Monitor{}, fmt.Errorf("%w: URL must be a valid HTTP or HTTPS address", ErrValidation)
+	}
+	if intervalValue <= 0 {
+		return Monitor{}, fmt.Errorf("%w: interval value must be positive", ErrValidation)
+	}
+	intervalSeconds, err := intervalToSeconds(intervalValue, intervalUnit)
+	if err != nil {
+		return Monitor{}, err
+	}
+	repository, ok := s.repository.(MonitorRepository)
+	if !ok {
+		return Monitor{}, ErrNotFound
+	}
+	monitor := Monitor{ID: uuid.New(), OwnerID: ownerID, URL: rawURL, IntervalSeconds: intervalSeconds, CreatedAt: s.now().UTC()}
+	if err := repository.CreateMonitor(ctx, monitor); err != nil {
+		return Monitor{}, err
+	}
+	return monitor, nil
+}
+
+func intervalToSeconds(value int, unit string) (int, error) {
+	multiplier := 0
+	switch unit {
+	case IntervalUnitSeconds:
+		multiplier = 1
+	case IntervalUnitMinutes:
+		multiplier = 60
+	case IntervalUnitHours:
+		multiplier = 60 * 60
+	default:
+		return 0, fmt.Errorf("%w: interval unit must be seconds, minutes, or hours", ErrValidation)
+	}
+	if value > int(^uint(0)>>1)/multiplier {
+		return 0, fmt.Errorf("%w: interval is too large", ErrValidation)
+	}
+	return value * multiplier, nil
+}
+
+func (s *Service) ListMonitors(ctx context.Context, ownerID uuid.UUID) ([]Monitor, error) {
+	repository, ok := s.repository.(MonitorRepository)
+	if !ok {
+		return nil, ErrNotFound
+	}
+	return repository.ListMonitors(ctx, ownerID)
 }
 
 func (s *Service) Refresh(ctx context.Context, rawToken string) (TokenPair, error) {

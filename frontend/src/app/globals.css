@@ -62,12 +62,26 @@ main {
 .profile-menu__edit:hover { text-decoration: underline; }
 
 .dashboard { align-items: stretch; background: radial-gradient(circle at top right, #234e70, transparent 42%), #101827; display: block; min-height: 100vh; padding: 0; width: 100%; }
-.dashboard__header { align-items: center; background: rgb(15 23 42 / 92%); border-bottom: 1px solid #334155; display: flex; justify-content: flex-end; padding: 1rem 2rem; width: 100%; }
+.dashboard__header { align-items: center; background: rgb(15 23 42 / 92%); border-bottom: 1px solid #334155; display: flex; justify-content: space-between; padding: 1rem 2rem; width: 100%; }
 .dashboard__actions { align-items: center; display: flex; gap: .5rem; }
 .dashboard__brand { color: #f8fafc; font-size: 1.15rem; font-weight: 700; margin: 0; }
 .dashboard__content { margin: 0 auto; max-width: 72rem; padding: 5rem 2rem; }
 .dashboard__content h1 { font-size: clamp(2rem, 5vw, 3.5rem); margin: .25rem 0 .75rem; }
 .dashboard__content > p:last-child { color: #b6c3d5; font-size: 1.125rem; line-height: 1.6; }
+.dashboard__title-row { align-items: end; display: flex; justify-content: space-between; gap: 1rem; }
+.dashboard__add { margin: 0; }
+.dashboard__empty { background: rgb(24 34 53 / 85%); border: 1px dashed #475569; border-radius: .75rem; color: #b6c3d5; margin-top: 2rem; padding: 2rem; text-align: center; }
+.monitor-form { background: #182235; border: 1px solid #334155; border-radius: .75rem; display: grid; gap: 1rem; margin-top: 2rem; max-width: 42rem; padding: 1.25rem; }
+.monitor-form label { display: grid; font-weight: 700; gap: .45rem; }
+.monitor-form__interval { display: grid; gap: .75rem; grid-template-columns: 1fr 1fr; }
+.monitor-form input, .monitor-form select { background: #0f172a; border: 1px solid #475569; border-radius: .5rem; color: inherit; font: inherit; padding: .75rem; }
+.monitor-form__actions { display: flex; gap: .75rem; }
+.monitor-form__actions .submit-button { margin: 0; }
+.monitor-list { display: grid; gap: 1rem; margin-top: 2rem; }
+.monitor-card { align-items: center; background: #182235; border: 1px solid #334155; border-radius: .75rem; display: flex; gap: 1rem; justify-content: space-between; padding: 1.25rem; }
+.monitor-card h2 { font-size: 1.05rem; margin: 0; overflow-wrap: anywhere; }
+.monitor-card p { color: #b6c3d5; margin: .5rem 0 0; }
+.monitor-card__status { color: #fcd34d; font-size: .875rem; white-space: nowrap; }
 .profile-menu { position: relative; }
 .profile-menu__trigger, .profile-menu__panel button { align-items: center; background: #263449; border: 1px solid #475569; border-radius: .5rem; color: #edf2f7; cursor: pointer; display: flex; font: inherit; gap: .55rem; padding: .5rem .7rem; }
 .toolbar-logout { background: #263449; border: 1px solid #475569; border-radius: .5rem; color: #edf2f7; cursor: pointer; font: inherit; padding: .5rem .7rem; }
@@ -89,4 +103,6 @@ main {
 @media (max-width: 40rem) {
   .dashboard__header { padding: 1rem; }
   .dashboard__content { padding: 3.5rem 1rem; }
+  .dashboard__title-row, .monitor-card { align-items: stretch; flex-direction: column; }
+  .dashboard__add { align-self: flex-start; }
 }

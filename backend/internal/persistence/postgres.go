@@ -47,6 +47,16 @@ type FileModel struct {
 	CreatedAt time.Time
 }
 
+type MonitorModel struct {
+	ID              uuid.UUID `gorm:"type:uuid;primaryKey"`
+	OwnerID         uuid.UUID `gorm:"type:uuid;index"`
+	URL             string
+	IntervalSeconds int
+	CreatedAt       time.Time
+}
+
+func (MonitorModel) TableName() string { return "monitors" }
+
 func (FileModel) TableName() string { return "files" }
 
 type RefreshSessionModel struct {
@@ -185,6 +195,23 @@ func (r *Repository) SetAvatarFile(ctx context.Context, userID, fileID uuid.UUID
 		return auth.ErrNotFound
 	}
 	return nil
+}
+
+func (r *Repository) CreateMonitor(ctx context.Context, monitor auth.Monitor) error {
+	model := MonitorModel{ID: monitor.ID, OwnerID: monitor.OwnerID, URL: monitor.URL, IntervalSeconds: monitor.IntervalSeconds, CreatedAt: monitor.CreatedAt}
+	return r.db.WithContext(ctx).Create(&model).Error
+}
+
+func (r *Repository) ListMonitors(ctx context.Context, ownerID uuid.UUID) ([]auth.Monitor, error) {
+	var models []MonitorModel
+	if err := r.db.WithContext(ctx).Where("owner_id = ?", ownerID).Order("created_at ASC").Find(&models).Error; err != nil {
+		return nil, fmt.Errorf("list monitors: %w", err)
+	}
+	monitors := make([]auth.Monitor, 0, len(models))
+	for _, model := range models {
+		monitors = append(monitors, auth.Monitor{ID: model.ID, OwnerID: model.OwnerID, URL: model.URL, IntervalSeconds: model.IntervalSeconds, CreatedAt: model.CreatedAt})
+	}
+	return monitors, nil
 }
 
 func (r *Repository) FindActiveRefreshSessionByTokenHash(ctx context.Context, tokenHash string, now time.Time) (auth.RefreshSession, error) {

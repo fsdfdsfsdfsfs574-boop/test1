@@ -41,6 +41,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/files", s.uploadFile)
 	mux.HandleFunc("GET /api/v1/files/{id}", s.file)
 	mux.HandleFunc("PATCH /api/v1/profile/avatar", s.setAvatar)
+	mux.HandleFunc("GET /api/v1/monitors", s.listMonitors)
+	mux.HandleFunc("POST /api/v1/monitors", s.createMonitor)
 	return s.cors(mux)
 }
 
@@ -85,6 +87,21 @@ type fileResponse struct {
 
 type avatarUpdateRequest struct {
 	FileID string `json:"file_id"`
+}
+
+type createMonitorRequest struct {
+	URL           string `json:"url"`
+	IntervalValue int    `json:"interval_value"`
+	IntervalUnit  string `json:"interval_unit"`
+}
+
+type monitorResponse struct {
+	ID              string    `json:"id"`
+	URL             string    `json:"url"`
+	IntervalSeconds int       `json:"interval_seconds"`
+	IntervalValue   int       `json:"interval_value"`
+	IntervalUnit    string    `json:"interval_unit"`
+	CreatedAt       time.Time `json:"created_at"`
 }
 
 func (s *Server) register(w http.ResponseWriter, r *http.Request) {
@@ -254,6 +271,41 @@ func (s *Server) setAvatar(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, profileResponseFromUser(updated))
 }
 
+func (s *Server) createMonitor(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authenticatedUser(w, r)
+	if !ok {
+		return
+	}
+	var request createMonitorRequest
+	if err := decodeJSON(r, &request); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	monitor, err := s.authService.CreateMonitor(r.Context(), user.ID, request.URL, request.IntervalValue, request.IntervalUnit)
+	if err != nil {
+		s.writeAuthError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, monitorResponseFromMonitor(monitor))
+}
+
+func (s *Server) listMonitors(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.authenticatedUser(w, r)
+	if !ok {
+		return
+	}
+	monitors, err := s.authService.ListMonitors(r.Context(), user.ID)
+	if err != nil {
+		s.writeAuthError(w, err)
+		return
+	}
+	response := make([]monitorResponse, 0, len(monitors))
+	for _, monitor := range monitors {
+		response = append(response, monitorResponseFromMonitor(monitor))
+	}
+	writeJSON(w, http.StatusOK, response)
+}
+
 type multipartFile struct {
 	name, mimeType string
 	data           []byte
@@ -346,6 +398,21 @@ func profileResponseFromUser(user auth.User) profileResponse {
 
 func fileResponseFromFile(file auth.File) fileResponse {
 	return fileResponse{ID: file.ID.String(), Name: file.Name, ContentType: file.MimeType, Size: file.Size, URL: "/api/v1/files/" + file.ID.String()}
+}
+
+func monitorResponseFromMonitor(monitor auth.Monitor) monitorResponse {
+	value, unit := intervalDisplay(monitor.IntervalSeconds)
+	return monitorResponse{ID: monitor.ID.String(), URL: monitor.URL, IntervalSeconds: monitor.IntervalSeconds, IntervalValue: value, IntervalUnit: unit, CreatedAt: monitor.CreatedAt}
+}
+
+func intervalDisplay(seconds int) (int, string) {
+	if seconds%(60*60) == 0 {
+		return seconds / (60 * 60), auth.IntervalUnitHours
+	}
+	if seconds%60 == 0 {
+		return seconds / 60, auth.IntervalUnitMinutes
+	}
+	return seconds, auth.IntervalUnitSeconds
 }
 
 func (s *Server) authenticatedUser(w http.ResponseWriter, r *http.Request) (auth.User, bool) {
